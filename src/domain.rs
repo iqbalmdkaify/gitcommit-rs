@@ -4,4 +4,5 @@
 * Or IR types which crosses boundary between layers.
 */
 
-pub type CLIArgs = Vec<String>;
+// NOTE: shared use: Parser, InputValidator, and Interpreter
+pub struct CLIArgs(pub Vec<String>);
