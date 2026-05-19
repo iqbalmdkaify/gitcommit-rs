@@ -12,6 +12,6 @@ fn main() {
     // Runner (orchestrating everything)
     match Runner::run(args) {
         Ok(report) => println!("{report:?}"),
-        Err(e) => eprintln!("ERROR: {e}"),
+        Err(e) => panic!("ERROR: {e}"),
     };
 }
