@@ -1,4 +1,4 @@
-use crate::domain::{Args, CommandLineData};
+use crate::domain::{Args, CommandLineData, Flag};
 use std::{
     fmt,
     io::Error,
@@ -31,6 +31,7 @@ enum ValidationError {
     PathViolation(String),
     GitViolation(String),
     FailedExecution,
+    DirViolation,
 }
 
 impl fmt::Display for ValidationError {
@@ -50,16 +51,17 @@ impl fmt::Display for ValidationError {
                 "[GIT_INIT_VIOLATION]: Git is not initialized in the root dir of {path}"
             ),
             Self::FailedExecution => write!(f, "Failed to execute command!"),
+            Self::DirViolation => write!(
+                f,
+                "[DIR_VIOLATION]: The path provided doesn't have a parent dir"
+            ),
         }
     }
 }
 
-/// Strips the filename from `abs_path` and returns the parent directory as a string.
-fn get_parent_dir(abs_path: String) -> String {
-    let parts = abs_path.split("/").collect::<Vec<&str>>();
-    let parent = parts[0..(parts.len() - 1)].join("/");
-
-    parent.to_string()
+/// Returns the parent directory of `abs_path`, or `None` if it has no parent.
+fn get_parent_dir(abs_path: &Path) -> Option<&Path> {
+    abs_path.parent()
 }
 
 /// Returns `true` if git is initialized in the directory of `abs_path`, `false` otherwise.
@@ -110,13 +112,19 @@ fn validate_path(args: Args) -> Result<Args, ValidationError> {
             ));
         }
 
-        let path = get_parent_dir(path.to_string_lossy().to_string());
+        if get_parent_dir(path).is_none() {
+            return Err(ValidationError::DirViolation);
+        }
+
+        let path = get_parent_dir(path).unwrap();
 
         // check if .git is present in the file's parent directory
         match is_git_initialized(path.as_ref()) {
             Ok(true) => {}
             Ok(false) => {
-                return Err(ValidationError::GitViolation(path.to_string()));
+                return Err(ValidationError::GitViolation(String::from(
+                    path.to_str().unwrap(),
+                )));
             }
             Err(_) => {
                 return Err(ValidationError::FailedExecution);
@@ -129,7 +137,6 @@ fn validate_path(args: Args) -> Result<Args, ValidationError> {
 
 /// Runs all validation steps in sequence and returns a `CommandLineData` on success.
 /// Validation order: arg length → flag → file existence + git init.
-/// NOTE: file flag is hardcoded as FILE_FLAG, not extracted from args.
 pub fn build_command_line_data(args: Args) -> Result<CommandLineData, String> {
     let validated_args = validate_arg_length(args)
         .and_then(|args| validate_flag(args))
@@ -142,7 +149,10 @@ pub fn build_command_line_data(args: Args) -> Result<CommandLineData, String> {
         Ok(args) => {
             let files: Vec<PathBuf> = args.0[1..].into_iter().map(|x| x.into()).collect();
 
-            Ok(CommandLineData::new(&files, FILE_FLAG))
+            Ok(CommandLineData::new(
+                &files,
+                Flag::FileMode(FILE_FLAG.to_string()),
+            ))
         }
     }
 }
