@@ -1,7 +1,7 @@
-use crate::domain::{Args, Cfg};
+use crate::domain::Cfg;
 use std::{fs::read_to_string, io, path::Path};
 use thiserror::Error;
-use toml::{de::Error, from_str};
+use toml::from_str;
 
 #[derive(Debug, Error)]
 pub enum ParserError {
@@ -40,12 +40,12 @@ mod test {
 
     #[test]
     fn throw_error_on_deserialization_failure() {
-        let mock_cfg_content: &str = (r#"
+        let mock_cfg_content: &str = r#"
             title = 'TOML Example'
 
             [owner]
             name = 'Lisa'
-        "#);
+        "#;
 
         let data: Result<Cfg, ParserError> =
             from_str(mock_cfg_content).map_err(|e| ParserError::CannotDeserialize(e));
