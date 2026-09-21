@@ -1,43 +1,50 @@
 #![allow(dead_code)]
-use std::path::PathBuf;
+use serde::Deserialize;
 
-// Shared IR contract types used across layer boundaries.
+// NOTE: Shared IR contract types used across layer boundaries.
 
-// shared use: Parser, InputValidator
-pub struct Args(pub Vec<String>);
-
-impl Args {
-    pub fn new(args: Vec<&str>) -> Self {
-        Self(args.into_iter().map(|x| x.to_string()).collect())
-    }
+#[derive(Deserialize)]
+pub struct Cfg {
+    commit: Commit,
+    provider: Provider,
+    output: Output,
 }
 
-// shared use: InputValidator and Interpreter
-#[derive(Debug)]
-pub enum Flag {
-    FileMode(String),
-    DirMode(String),
+#[derive(Deserialize)]
+struct Commit {
+    scope_required: bool,
+    max_subject_length: Option<u32>,
+    max_body_length: Option<u32>,
+    include_file_names: bool,
+    include_author: bool,
+    detail_level: String,
+    style: CommitStyle,
 }
 
-#[derive(Debug)]
-pub struct CommandLineData {
-    pub files: Vec<PathBuf>,
-    pub flag: Flag,
-    /* INFO:
-     * model info will be implemented
-     * at a later version
-     */
+#[derive(Deserialize)]
+struct CommitStyle {
+    type_prefix: bool,
+    allowed_types: Vec<String>,
+    capitalize_subject: bool,
+    use_imperative_mood: bool,
 }
 
-impl CommandLineData {
-    pub fn new(files: &Vec<PathBuf>, flag: &str) -> Self {
-        Self {
-            files: files.to_owned(),
-            flag: if flag == "-d" {
-                Flag::FileMode(flag.to_string())
-            } else {
-                Flag::DirMode(flag.to_string())
-            },
-        }
-    }
+#[derive(Deserialize)]
+struct Provider {
+    name: String,
+    model: String,
+    // api_key_env = "OPENROUTER_API_KEY"   # read from env var, will be injected
+    temperature: f64,
 }
+
+#[derive(Deserialize)]
+struct Output {
+    show_diff_preview: bool,
+    require_confirmation: Option<bool>,
+}
+
+// TODO: Fix the current file types
+
+pub struct GitInfo {}
+
+impl GitInfo {}
