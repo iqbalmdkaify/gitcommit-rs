@@ -1,15 +1,20 @@
 #![allow(dead_code)]
 
-use commit_cli::runner::Runner;
+use std::path::PathBuf;
+
+use gitcommit_rs::runner::Runner;
 
 fn main() {
-    // collect CLI args from the OS
-    let args: Vec<String> = std::env::args().collect();
+    // FIXME: Remove
+    let is_default_provided: bool = false;
 
-    let args: Vec<&str> = args.iter().map(|x| x.as_str()).collect();
-    println!("args: {args:#?}");
+    // load the config if provided, fallsback to default
+    let cfg_path = PathBuf::from("../config.default.toml");
 
-    match Runner::run(args) {
+    // let args: Vec<&str> = args.iter().map(|x| x.as_str()).collect();
+    // println!("args: {args:#?}");
+
+    match Runner::run(&cfg_path) {
         Ok(report) => println!("{report:?}"),
         Err(e) => panic!("ERROR: {e}"),
     };
