@@ -1,16 +1,28 @@
+use anyhow::{Context, Result};
+use std::path::Path;
+
+use crate::domain::Cfg;
+use crate::relay::on_ready;
+use crate::{parser::parse_config, reporter::Report};
 pub struct Runner;
-use crate::{
-    domain::CLIArgs, input_validator::validate_args, parser::parse_args, reporter::Report,
-};
 
 impl Runner {
-    // Associated function -> constructor
-    pub fn run(args: Vec<&str>) -> Result<Report, String> {
-        let input_args: CLIArgs = parse_args(args);
+    pub fn run(config_file_path: &Path) -> Result<Report> {
+        // Parser Layer
+        let cfg: Cfg = parse_config(&config_file_path)
+            .with_context(|| format!("Failed to load config from {config_file_path:?}"))?;
 
-        // sanitized and validated
-        let _input_args: CLIArgs = validate_args(input_args)?;
+        // TODO: TUI Layer
 
+        /* Relay Layer
+         * - Will mock the actions of the TUI layer
+         * - Will ingest the config and will handle calling GitController,
+         * and Interpreter
+         */
+        on_ready(&cfg);
+
+        // Oracle Layer
+        // Reporter Layer
         Ok(Report {
             message: "Commit Message".to_string(),
             ai_model: "GPT 5.5".to_string(),

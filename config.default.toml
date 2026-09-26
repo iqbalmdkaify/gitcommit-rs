@@ -1,0 +1,26 @@
+# gitcommit-rs default configuration
+# This file will be used if no user-provided config is given.
+
+[commit]
+scope_required = true          # e.g. feat(auth): ...
+max_subject_length = 100       # truncate/reject beyond this
+max_body_length = 500
+include_file_names = true      # list changed files in the message
+include_author = false         # mention who made the change
+detail_level = "detailed"      # "minimal" | "standard" | "detailed"
+
+[commit.style]
+type_prefix = true             # feat, fix, chore, refactor, etc.
+allowed_types = ["feat", "fix", "chore", "refactor", "docs", "test"]
+capitalize_subject = false
+use_imperative_mood = true     # "Add X" not "Added X"
+
+[provider]
+name = "openrouter"
+model = "anthropic/claude-3.5-sonnet"
+api_key_env = "OPENROUTER_API_KEY"   # read from env var, never store the key itself in the file
+temperature = 0.3
+
+[output]
+show_diff_preview = true
+require_confirmation = true    # ask before committing with the generated message

@@ -1,50 +1,98 @@
 #![allow(dead_code)]
+use std::fmt;
+use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+
 use serde::Deserialize;
 
 // NOTE: Shared IR contract types used across layer boundaries.
 
+// 1. Config domain
 #[derive(Deserialize)]
 pub struct Cfg {
-    commit: Commit,
-    provider: Provider,
-    output: Output,
+    pub commit: Commit,
+    pub provider: Provider,
+    pub output: Output,
 }
 
 #[derive(Deserialize)]
-struct Commit {
-    scope_required: bool,
-    max_subject_length: Option<u32>,
-    max_body_length: Option<u32>,
-    include_file_names: bool,
-    include_author: bool,
-    detail_level: String,
-    style: CommitStyle,
+pub struct Commit {
+    pub scope_required: bool,
+    pub max_subject_length: Option<u32>,
+    pub max_body_length: Option<u32>,
+    pub include_file_names: bool,
+    pub include_author: bool,
+    pub detail_level: String,
+    pub style: CommitStyle,
 }
 
 #[derive(Deserialize)]
-struct CommitStyle {
-    type_prefix: bool,
-    allowed_types: Vec<String>,
-    capitalize_subject: bool,
-    use_imperative_mood: bool,
+pub struct CommitStyle {
+    pub type_prefix: bool,
+    pub allowed_types: Vec<String>,
+    pub capitalize_subject: bool,
+    pub use_imperative_mood: bool,
 }
 
 #[derive(Deserialize)]
-struct Provider {
-    name: String,
-    model: String,
+pub struct Provider {
+    pub name: String,
+    pub model: String,
     // api_key_env = "OPENROUTER_API_KEY"   # read from env var, will be injected
-    temperature: f64,
+    pub temperature: f64,
 }
 
 #[derive(Deserialize)]
-struct Output {
-    show_diff_preview: bool,
-    require_confirmation: Option<bool>,
+pub struct Output {
+    pub show_diff_preview: bool,
+    pub require_confirmation: Option<bool>,
 }
 
-// TODO: Fix the current file types
+// 2. Git domain
 
-pub struct GitInfo {}
+// File states
+#[derive(Debug)]
+pub struct BaseState;
 
-impl GitInfo {}
+#[derive(Debug)]
+pub struct StagedState;
+
+// File statuses: "A|M|R|D|C| U (untracked)"
+#[derive(Debug)]
+pub struct FileEntry<FileState> {
+    pub path: PathBuf,
+    pub status: char, // DISPLAY ONLY
+    pub _state: PhantomData<FileState>,
+}
+
+impl fmt::Display for FileEntry<BaseState> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{s} {p}",
+            s = self.status,
+            p = self.path.to_str().unwrap()
+        )
+    }
+}
+
+impl fmt::Display for FileEntry<StagedState> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{s} {p}",
+            s = self.status,
+            p = self.path.to_str().unwrap()
+        )
+    }
+}
+
+impl FileEntry<BaseState> {
+    pub fn new(path: &Path, status: char) -> Self {
+        Self {
+            path: PathBuf::from(path),
+            status,
+            _state: PhantomData,
+        }
+    }
+}
