@@ -23,7 +23,6 @@ pub fn parse_config(cfg_file_path: &Path) -> Result<Cfg, ParserError> {
 
 // UNIT TESTS
 #[cfg(test)]
-
 mod test {
     use std::path::PathBuf;
 

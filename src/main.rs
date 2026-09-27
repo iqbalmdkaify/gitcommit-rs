@@ -10,15 +10,7 @@ fn main() -> anyhow::Result<()> {
     let cfg_path = PathBuf::from("./config.default.toml");
 
     // Orchestrates everything
-    match Runner::run(&cfg_path) {
-        Ok(report) => {
-            println!("{report:?}");
+    Runner::run(&cfg_path)?;
 
-            Ok(())
-        }
-        Err(e) => {
-            eprintln!("Error: {e:?}");
-            std::process::exit(1)
-        }
-    }
+    Ok(())
 }

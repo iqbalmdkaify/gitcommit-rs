@@ -61,37 +61,74 @@ pub struct Output {
 
 // File states
 #[derive(Debug)]
-pub struct BaseState;
+/** Any state of file other than staged */
+pub struct RestState;
 
 #[derive(Debug)]
-pub struct StagedState;
+/** This state implies that the file is ready to be committed */
+pub struct ReadyState;
 
-// File statuses: "A|M|R|D|C| U (untracked)"
+// index and worktree statuses
+#[derive(Debug)]
+pub struct IndexStatus(pub char);
+#[derive(Debug)]
+pub struct WorkTreeStatus(pub char);
+
 #[derive(Debug)]
 pub struct FileEntry<FileState> {
     pub path: PathBuf,
-    pub status: char, // DISPLAY ONLY
+    pub index_status: IndexStatus,
+    pub worktree_status: WorkTreeStatus,
+    pub is_staged: bool,
     pub _state: PhantomData<FileState>,
 }
 
-impl fmt::Display for FileEntry<BaseState> {
+impl fmt::Display for FileEntry<RestState> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{s} {p}", s = self.status, p = self.path.display())
+        write!(
+            f,
+            "{x}{y} {p}",
+            x = self.index_status.0,
+            y = self.worktree_status.0,
+            p = self.path.display()
+        )
     }
 }
 
-impl fmt::Display for FileEntry<StagedState> {
+impl fmt::Display for FileEntry<ReadyState> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{s} {p}", s = self.status, p = self.path.display())
+        write!(
+            f,
+            "{x}{y} {p}",
+            x = self.index_status.0,
+            y = self.worktree_status.0,
+            p = self.path.display()
+        )
     }
 }
 
-impl FileEntry<BaseState> {
-    pub fn new(path: &Path, status: char) -> Self {
+impl FileEntry<RestState> {
+    pub fn new(path: &Path, index_status: IndexStatus, worktree_status: WorkTreeStatus) -> Self {
         Self {
             path: PathBuf::from(path),
-            status,
+            index_status,
+            worktree_status,
+            // NOTE: always assumes that the file is unstaged
+            is_staged: false,
             _state: PhantomData,
         }
     }
+}
+
+// 3. Interpreter domain
+pub struct Prompt(pub String);
+pub struct StagedDiff(pub String);
+pub struct Rules(pub String);
+
+// 4. Reporter domain
+#[derive(Debug)]
+pub struct Report {
+    pub message: String,
+    pub ai_model: String,
+    pub tokens_used: u32,
 }

@@ -1,7 +1,7 @@
-use crate::domain::{Cfg, DetailLevel};
+use crate::domain::{Cfg, DetailLevel, Prompt, Rules};
 
 /** Interpretes the cfg and outputs a rule prompt */
-fn interprete_cfg_ctx(cfg: &Cfg) -> String {
+pub fn build_rules(cfg: &Cfg) -> Rules {
     let mut lines: Vec<String> = Vec::new();
 
     // 1. COMMIT SECTION
@@ -73,32 +73,31 @@ fn interprete_cfg_ctx(cfg: &Cfg) -> String {
         "".into()
     });
 
-    lines
-        .iter()
-        .filter(|l| !l.is_empty())
-        .map(|l| l.into())
-        .collect::<Vec<String>>()
-        .join("\n")
+    Rules(
+        lines
+            .iter()
+            .filter(|l| !l.is_empty())
+            .map(|l| l.into())
+            .collect::<Vec<String>>()
+            .join("\n"),
+    )
 }
 
 /** Interpretes the diff and rules and outputs a prompt for the Oracle Layer
 to ingest */
-pub fn interprete_ctx(diff_on_staged_files: String, cfg: &Cfg) -> String {
+pub fn interprete_ctx(diff_on_staged_files: String, with_rules: &String) -> Prompt {
     let prompt = format!(
         r#"
 Generate a git commit message.
 
 Rules:
-{}
+{with_rules}
 
 Diff:
 {diff_on_staged_files}
 
 Output only the commit message, no explanation."#,
-        // FIXME: There is a loophole here, everytime the app tries to generate prompt,
-        // it will try to interprete the cfg even though the cfg hasn't changed a bit
-        interprete_cfg_ctx(cfg)
     );
 
-    prompt
+    Prompt(prompt)
 }

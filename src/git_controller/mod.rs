@@ -6,20 +6,50 @@ use std::process::Command;
 use std::str::{Utf8Error, from_utf8};
 use thiserror::Error;
 
-use crate::domain::{BaseState, FileEntry, StagedState};
+use crate::domain::{FileEntry, IndexStatus, ReadyState, RestState, StagedDiff, WorkTreeStatus};
 
 #[derive(Debug, Error)]
 pub enum GitError {
-    #[error("not a git repository: {0}")]
-    NotAGitRepo(String),
     #[error("failed to run git")]
     IoError(#[from] io::Error),
-    #[error("problem parsing u8 bytes")]
+    #[error("git output was not valid UTF-8: {0}")]
     Utf8Error(#[from] Utf8Error),
     #[error("git {args} failed: {stderr}")]
     CommandFailed { args: String, stderr: String },
     #[error("unexpected `git status --porcelain` line: {0:?}")]
     MalformedStatusLine(String),
+}
+
+fn status_transition(
+    index_status: char,
+    worktree_status: char,
+    op: String,
+) -> (IndexStatus, WorkTreeStatus, bool) {
+    match (index_status, worktree_status, op.as_str()) {
+        // "exec_add" transitions
+        ('?', '?', "add") => (IndexStatus('A'), WorkTreeStatus(' '), true),
+        (' ', 'M', "add") => (IndexStatus('M'), WorkTreeStatus(' '), true),
+        ('M', 'M', "add") => (IndexStatus('M'), WorkTreeStatus(' '), true),
+        (' ', 'D', "add") => (IndexStatus('D'), WorkTreeStatus(' '), true),
+        ('A', 'M', "add") => (IndexStatus('A'), WorkTreeStatus(' '), true),
+        ('R', 'M', "add") => (IndexStatus('R'), WorkTreeStatus(' '), true),
+        ('C', 'M', "add") => (IndexStatus('C'), WorkTreeStatus(' '), true),
+        // staged modification, then deleted on disk: the deletion wins
+        ('M', 'D', "add") => (IndexStatus('D'), WorkTreeStatus(' '), true),
+        (' ', 'T', "add") => (IndexStatus('T'), WorkTreeStatus(' '), true),
+
+        // "exec_restore --staged" transitions
+        ('A', ' ', "restore") => (IndexStatus('?'), WorkTreeStatus('?'), false),
+        ('M', ' ', "restore") => (IndexStatus(' '), WorkTreeStatus('M'), false),
+        ('D', ' ', "restore") => (IndexStatus(' '), WorkTreeStatus('D'), false),
+        ('R', ' ', "restore") => (IndexStatus('?'), WorkTreeStatus('?'), false),
+        ('C', ' ', "restore") => (IndexStatus('?'), WorkTreeStatus('?'), false),
+        // partially staged: unstaging keeps the worktree change
+        ('M', 'M', "restore") => (IndexStatus(' '), WorkTreeStatus('M'), false),
+
+        // fallback: unrecognized combination, pass through unchanged
+        (i, w, _) => (IndexStatus(i), WorkTreeStatus(w), i != ' ' && i != '?'),
+    }
 }
 
 fn exec_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
@@ -40,7 +70,7 @@ fn exec_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
 }
 
 /** Runs git status --porcelain command on the current workspace */
-pub fn exec_porcelain() -> Result<Vec<FileEntry<BaseState>>, GitError> {
+pub fn exec_porcelain() -> Result<Vec<FileEntry<RestState>>, GitError> {
     let o = exec_git(&["status", "--porcelain"])?;
 
     let o = from_utf8(&o)?;
@@ -52,19 +82,18 @@ pub fn exec_porcelain() -> Result<Vec<FileEntry<BaseState>>, GitError> {
         .map(|l| {
             // "XY path": X = index status, Y = worktree status, then one space
             let mut chars = l.chars();
-            let (Some(index_status), Some(_worktree_status), Some(' ')) =
+            let (Some(index_status), Some(worktree_status), Some(' ')) =
                 (chars.next(), chars.next(), chars.next())
             else {
                 return Err(GitError::MalformedStatusLine(l.to_string()));
             };
             let path = chars.as_str();
 
-            let status = match index_status {
-                '?' => 'U',
-                c => c,
-            };
-
-            Ok(FileEntry::new(&PathBuf::from(path), status))
+            Ok(FileEntry::new(
+                &PathBuf::from(path),
+                IndexStatus(index_status),
+                WorkTreeStatus(worktree_status),
+            ))
         })
         .collect::<Result<Vec<_>, GitError>>()?;
 
@@ -72,10 +101,10 @@ pub fn exec_porcelain() -> Result<Vec<FileEntry<BaseState>>, GitError> {
 }
 
 /** Runs git diff --staged */
-pub fn exec_diff() -> Result<String, GitError> {
+pub fn exec_diff() -> Result<StagedDiff, GitError> {
     let o = exec_git(&["diff", "--staged"])?;
 
-    Ok(String::from_utf8_lossy(&o).into_owned())
+    Ok(StagedDiff(String::from_utf8_lossy(&o).into_owned()))
 }
 
 /**
@@ -83,7 +112,7 @@ pub fn exec_diff() -> Result<String, GitError> {
  * - This function is used to get just the names of staged files
  *   without any formatting
  */
-pub fn exec_diff_name_only() -> Result<Vec<String>, GitError> {
+pub fn _exec_diff_name_only() -> Result<Vec<String>, GitError> {
     // let mut file_names: Vec<String> = Vec::new();
 
     let o = exec_git(&["diff", "--staged", "--name-only"])?;
@@ -97,30 +126,85 @@ pub fn exec_diff_name_only() -> Result<Vec<String>, GitError> {
 }
 
 /** Runs git add on file_name */
-pub fn exec_add(on_file: &FileEntry<BaseState>) -> Result<FileEntry<StagedState>, GitError> {
+pub fn exec_add(on_file: &FileEntry<RestState>) -> Result<FileEntry<ReadyState>, GitError> {
     let _o = exec_git(&[OsStr::new("add"), on_file.path.as_os_str()])?;
 
-    // Returns the new state
+    let (index_status, worktree_status, is_staged) = status_transition(
+        on_file.index_status.0,
+        on_file.worktree_status.0,
+        "add".into(),
+    );
+
+    // Returns the new state as Ready
     Ok(FileEntry {
         path: on_file.path.clone(),
-        status: 'A',
+        index_status,
+        worktree_status,
+        is_staged,
         _state: PhantomData,
     })
 }
 
 /** Runs git restore --staged on file_name */
-pub fn exec_restore(on_file: &FileEntry<StagedState>) -> Result<FileEntry<BaseState>, GitError> {
+pub fn exec_restore(on_file: &FileEntry<ReadyState>) -> Result<FileEntry<RestState>, GitError> {
     let _o = exec_git(&[
         OsStr::new("restore"),
         OsStr::new("--staged"),
         on_file.path.as_os_str(),
     ])?;
 
+    let (index_status, worktree_status, is_staged) = status_transition(
+        on_file.index_status.0,
+        on_file.worktree_status.0,
+        "restore".into(),
+    );
+
+    // Returns the new state as Rest
     Ok(FileEntry {
         path: on_file.path.clone(),
-        status: 'U',
+        index_status,
+        worktree_status,
+        is_staged,
         _state: PhantomData,
     })
 }
 
 // UNIT TESTS
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    type Before = (char, char, &'static str); // (X, Y, op)
+    type After = (char, char, bool); // (X, Y, is_staged)
+
+    // Every row was verified against real `git add` / `git restore --staged` output.
+    // R/C rows are left out until rename paths are parsed (`old -> new`).
+    const VERIFIED_TRANSITIONS: &[(Before, After)] = &[
+        // add
+        (('?', '?', "add"), ('A', ' ', true)),
+        ((' ', 'M', "add"), ('M', ' ', true)),
+        (('M', 'M', "add"), ('M', ' ', true)),
+        ((' ', 'D', "add"), ('D', ' ', true)),
+        (('A', 'M', "add"), ('A', ' ', true)),
+        (('M', 'D', "add"), ('D', ' ', true)),
+        ((' ', 'T', "add"), ('T', ' ', true)),
+        // restore --staged
+        (('A', ' ', "restore"), ('?', '?', false)),
+        (('M', ' ', "restore"), (' ', 'M', false)),
+        (('D', ' ', "restore"), (' ', 'D', false)),
+        (('M', 'M', "restore"), (' ', 'M', false)),
+    ];
+
+    #[test]
+    fn status_transition_matches_git() {
+        for &((x, y, op), (want_x, want_y, want_staged)) in VERIFIED_TRANSITIONS {
+            let (got_x, got_y, got_staged) = status_transition(x, y, op.into());
+
+            assert_eq!(
+                (got_x.0, got_y.0, got_staged),
+                (want_x, want_y, want_staged),
+                "`{x}{y}` + {op}",
+            );
+        }
+    }
+}
