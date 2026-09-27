@@ -50,20 +50,21 @@ pub fn exec_porcelain() -> Result<Vec<FileEntry<BaseState>>, GitError> {
         .split("\n")
         .filter(|l| !l.is_empty())
         .map(|l| {
-            let l = l.trim();
-            let (status, path) = l
-                .split_at_checked(2)
-                .ok_or_else(|| GitError::MalformedStatusLine(l.to_string()))?;
+            // "XY path": X = index status, Y = worktree status, then one space
+            let mut chars = l.chars();
+            let (Some(index_status), Some(_worktree_status), Some(' ')) =
+                (chars.next(), chars.next(), chars.next())
+            else {
+                return Err(GitError::MalformedStatusLine(l.to_string()));
+            };
+            let path = chars.as_str();
 
-            let status = match status {
-                "??" => 'U',
-                _ => status
-                    .chars()
-                    .next()
-                    .ok_or_else(|| GitError::MalformedStatusLine(l.to_string()))?,
+            let status = match index_status {
+                '?' => 'U',
+                c => c,
             };
 
-            Ok(FileEntry::new(&PathBuf::from(path.trim()), status))
+            Ok(FileEntry::new(&PathBuf::from(path), status))
         })
         .collect::<Result<Vec<_>, GitError>>()?;
 
