@@ -66,7 +66,6 @@ pub fn on_ready(with_config: &Cfg) -> anyhow::Result<String> {
     // create the prompt
     let prompt =
         generate_prompt(with_config).with_context(|| "failed to generate prompt".to_string())?;
-    println!("\n{prompt}");
 
     Ok(prompt)
 }
