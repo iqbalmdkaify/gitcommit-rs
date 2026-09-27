@@ -19,7 +19,7 @@ impl Runner {
          * - Will ingest the config and will handle calling GitController,
          * and Interpreter
          */
-        on_ready(&cfg);
+        let _ = on_ready(&cfg);
 
         // Oracle Layer
         // Reporter Layer

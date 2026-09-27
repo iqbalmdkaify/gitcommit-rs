@@ -92,6 +92,8 @@ Diff:
 {diff_on_staged_files}
 
 Output only the commit message, no explanation."#,
+        // FIXME: There is a loophole here, everytime the app tries to generate prompt,
+        // it will try to interprete the cfg even though the cfg hasn't changed a bit
         interprete_cfg_ctx(&cfg)
     );
 
