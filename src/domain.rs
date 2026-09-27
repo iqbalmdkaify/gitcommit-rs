@@ -132,3 +132,20 @@ pub struct Report {
     pub ai_model: String,
     pub tokens_used: u32,
 }
+
+// UNIT TESTS
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn file_entry_displays_both_columns_and_path() {
+        let entry = FileEntry::new(
+            Path::new("src/main.rs"),
+            IndexStatus(' '),
+            WorkTreeStatus('M'),
+        );
+
+        assert_eq!(entry.to_string(), " M src/main.rs");
+    }
+}

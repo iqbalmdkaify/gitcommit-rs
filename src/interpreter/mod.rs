@@ -101,3 +101,124 @@ Output only the commit message, no explanation."#,
 
     Prompt(prompt)
 }
+
+// UNIT TESTS
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    const DEFAULT_CFG: &str = include_str!("../../config.default.toml");
+
+    // Builds a Cfg from the default config with some lines swapped out,
+    // so each test only states what it changes
+    fn cfg_with(replacements: &[(&str, &str)]) -> Cfg {
+        let mut text = DEFAULT_CFG.to_string();
+        for (from, to) in replacements {
+            assert!(
+                text.contains(from),
+                "default config no longer contains {from:?}"
+            );
+            text = text.replace(from, to);
+        }
+        toml::from_str(&text).expect("test config should parse")
+    }
+
+    #[test]
+    fn default_config_produces_every_rule_in_order() {
+        let rules = build_rules(&cfg_with(&[])).0;
+
+        assert_eq!(
+            rules.lines().collect::<Vec<_>>(),
+            [
+                "scope required: scope is required, derive from the changed file paths",
+                "max subject length: subject line max 100 characters",
+                "max body length: body max 500 characters",
+                "include file names: include the file names from the diff itself",
+                "body: detailed explanation of what changed and why, use as many bullets as needed",
+                "type prefix: feat, fix, chore, refactor, docs, test",
+                "capitalize subject: lowercase first letter of subject line",
+                "use imperative mood, e.g. 'add' not 'added' or 'adds'",
+            ]
+        );
+    }
+
+    #[test]
+    fn disabled_options_drop_their_rules_without_blank_lines() {
+        let rules = build_rules(&cfg_with(&[
+            ("scope_required = true", "scope_required = false"),
+            ("max_subject_length = 100", ""),
+            ("max_body_length = 500", ""),
+            ("include_file_names = true", "include_file_names = false"),
+            ("type_prefix = true", "type_prefix = false"),
+            ("use_imperative_mood = true", "use_imperative_mood = false"),
+        ]))
+        .0;
+
+        assert_eq!(
+            rules.lines().collect::<Vec<_>>(),
+            [
+                "body: detailed explanation of what changed and why, use as many bullets as needed",
+                "capitalize subject: lowercase first letter of subject line",
+            ]
+        );
+    }
+
+    #[test]
+    fn each_detail_level_maps_to_its_body_rule() {
+        let cases = [
+            (
+                "minimal",
+                "body: 1-2 bullet points max, only if changes are non-trivial",
+            ),
+            (
+                "standard",
+                "body: 2-4 bullet points max, only if changes are non-trivial",
+            ),
+            (
+                "detailed",
+                "body: detailed explanation of what changed and why, use as many bullets as needed",
+            ),
+        ];
+
+        for (level, expected) in cases {
+            let line = format!(r#"detail_level = "{level}""#);
+            let rules = build_rules(&cfg_with(&[(r#"detail_level = "detailed""#, &line)])).0;
+
+            assert!(rules.lines().any(|l| l == expected), "{level}: {rules}");
+        }
+    }
+
+    #[test]
+    fn capitalize_subject_switches_the_rule() {
+        let rules = build_rules(&cfg_with(&[(
+            "capitalize_subject = false",
+            "capitalize_subject = true",
+        )]))
+        .0;
+
+        assert!(
+            rules
+                .lines()
+                .any(|l| l == "capitalize subject: capitalize first letter of subject line")
+        );
+    }
+
+    #[test]
+    fn prompt_places_rules_before_diff() {
+        let prompt = interprete_ctx("diff --git a/x b/x".to_string(), &"rule one".to_string()).0;
+
+        let rules_at = prompt
+            .find("Rules:\nrule one")
+            .expect("rules section missing");
+        let diff_at = prompt
+            .find("Diff:\ndiff --git a/x b/x")
+            .expect("diff section missing");
+
+        assert!(rules_at < diff_at, "rules should come before the diff");
+        assert!(
+            prompt
+                .trim_end()
+                .ends_with("Output only the commit message, no explanation.")
+        );
+    }
+}

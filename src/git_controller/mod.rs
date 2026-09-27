@@ -79,25 +79,28 @@ pub fn exec_porcelain() -> Result<Vec<FileEntry<RestState>>, GitError> {
         // split the output into new lines
         .split("\n")
         .filter(|l| !l.is_empty())
-        .map(|l| {
-            // "XY path": X = index status, Y = worktree status, then one space
-            let mut chars = l.chars();
-            let (Some(index_status), Some(worktree_status), Some(' ')) =
-                (chars.next(), chars.next(), chars.next())
-            else {
-                return Err(GitError::MalformedStatusLine(l.to_string()));
-            };
-            let path = chars.as_str();
-
-            Ok(FileEntry::new(
-                &PathBuf::from(path),
-                IndexStatus(index_status),
-                WorkTreeStatus(worktree_status),
-            ))
-        })
+        .map(parse_status_line)
         .collect::<Result<Vec<_>, GitError>>()?;
 
     Ok(o)
+}
+
+// Kept separate from exec_porcelain so the parsing can be tested without running git
+fn parse_status_line(l: &str) -> Result<FileEntry<RestState>, GitError> {
+    // "XY path": X = index status, Y = worktree status, then one space
+    let mut chars = l.chars();
+    let (Some(index_status), Some(worktree_status), Some(' ')) =
+        (chars.next(), chars.next(), chars.next())
+    else {
+        return Err(GitError::MalformedStatusLine(l.to_string()));
+    };
+    let path = chars.as_str();
+
+    Ok(FileEntry::new(
+        &PathBuf::from(path),
+        IndexStatus(index_status),
+        WorkTreeStatus(worktree_status),
+    ))
 }
 
 /** Runs git diff --staged */
@@ -205,6 +208,59 @@ mod test {
                 (want_x, want_y, want_staged),
                 "`{x}{y}` + {op}",
             );
+        }
+    }
+
+    #[test]
+    fn parse_status_line_reads_both_columns_and_path() {
+        let cases = [
+            ("M  src/domain.rs", 'M', ' ', "src/domain.rs"),
+            (" M Cargo.lock", ' ', 'M', "Cargo.lock"),
+            ("MM src/runner.rs", 'M', 'M', "src/runner.rs"),
+            ("?? README.md", '?', '?', "README.md"),
+            // spaces inside or at the start of a path must survive (no trimming)
+            (
+                "A  dir with spaces/file.txt",
+                'A',
+                ' ',
+                "dir with spaces/file.txt",
+            ),
+            ("??  notes.txt", '?', '?', " notes.txt"),
+        ];
+
+        for (line, x, y, path) in cases {
+            let entry = parse_status_line(line).unwrap_or_else(|e| panic!("{line:?}: {e}"));
+
+            assert_eq!(
+                (
+                    entry.index_status.0,
+                    entry.worktree_status.0,
+                    entry.path.as_path()
+                ),
+                (x, y, std::path::Path::new(path)),
+                "{line:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn parse_status_line_rejects_malformed_lines() {
+        for line in ["M", "MM", "MMxpath"] {
+            match parse_status_line(line) {
+                Err(GitError::MalformedStatusLine(l)) => assert_eq!(l, line),
+                other => panic!("{line:?}: expected MalformedStatusLine, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn exec_git_reports_failed_command_with_stderr() {
+        match exec_git(&["definitely-not-a-git-command"]) {
+            Err(GitError::CommandFailed { args, stderr }) => {
+                assert_eq!(args, "definitely-not-a-git-command");
+                assert!(!stderr.is_empty(), "stderr should explain the failure");
+            }
+            other => panic!("expected CommandFailed, got {other:?}"),
         }
     }
 }
