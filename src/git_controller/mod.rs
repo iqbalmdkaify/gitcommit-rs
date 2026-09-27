@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io;
 use std::marker::PhantomData;
 use std::path::PathBuf;
@@ -11,66 +12,82 @@ use crate::domain::{BaseState, FileEntry, StagedState};
 pub enum GitError {
     #[error("not a git repository: {0}")]
     NotAGitRepo(String),
-    #[error("problem running the command: {0}")]
+    #[error("failed to run git")]
     IoError(#[from] io::Error),
     #[error("problem parsing u8 bytes")]
     Utf8Error(#[from] Utf8Error),
+    #[error("git {args} failed: {stderr}")]
+    CommandFailed { args: String, stderr: String },
+    #[error("unexpected `git status --porcelain` line: {0:?}")]
+    MalformedStatusLine(String),
+}
+
+fn exec_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
+    let o = Command::new("git").args(args).output()?;
+
+    if !o.status.success() {
+        return Err(GitError::CommandFailed {
+            args: args
+                .iter()
+                .map(|a| a.as_ref().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" "),
+            stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        });
+    }
+
+    Ok(o.stdout)
 }
 
 /** Runs git status --porcelain command on the current workspace */
 pub fn exec_porcelain() -> Result<Vec<FileEntry<BaseState>>, GitError> {
-    let cmd = Command::new("git")
-        .args(["status", "--porcelain"])
-        .output()?;
+    let o = exec_git(&["status", "--porcelain"])?;
 
-    let o = from_utf8(&cmd.stdout)?;
+    let o = from_utf8(&o)?;
 
     let o = o
         // split the output into new lines
         .split("\n")
         .filter(|l| !l.is_empty())
         .map(|l| {
-            let l: String = l.trim().into(); // trim whitespaces
+            let l = l.trim();
+            let (status, path) = l
+                .split_at_checked(2)
+                .ok_or_else(|| GitError::MalformedStatusLine(l.to_string()))?;
 
-            // dbg!(&l);
-            // M Cargo.lock -> get path and the status
-            let (status, path) = l.split_at(2);
+            let status = match status {
+                "??" => 'U',
+                _ => status
+                    .chars()
+                    .next()
+                    .ok_or_else(|| GitError::MalformedStatusLine(l.to_string()))?,
+            };
 
-            // return it as FileEntry
-            FileEntry::new(&PathBuf::from(path.trim()), {
-                match status {
-                    "??" => 'U',
-                    _ => status.chars().next().unwrap(),
-                }
-            })
+            Ok(FileEntry::new(&PathBuf::from(path.trim()), status))
         })
-        .collect::<Vec<FileEntry<BaseState>>>();
+        .collect::<Result<Vec<_>, GitError>>()?;
 
     Ok(o)
 }
 
 /** Runs git diff --staged */
 pub fn exec_diff() -> Result<String, GitError> {
-    let cmd = Command::new("git").args(["diff", "--staged"]).output()?;
+    let o = exec_git(&["diff", "--staged"])?;
 
-    let o = from_utf8(&cmd.stdout)?;
-
-    Ok(o.into())
+    Ok(String::from_utf8_lossy(&o).into_owned())
 }
 
 /**
  * Runs git diff --staged --name-only
  * - This function is used to get just the names of staged files
- * without any formatting
+ *   without any formatting
  */
 pub fn exec_diff_name_only() -> Result<Vec<String>, GitError> {
     // let mut file_names: Vec<String> = Vec::new();
 
-    let cmd = Command::new("git")
-        .args(["diff", "--staged", "--name-only"])
-        .output()?;
+    let o = exec_git(&["diff", "--staged", "--name-only"])?;
 
-    let o: Vec<String> = from_utf8(&cmd.stdout)?
+    let o: Vec<String> = from_utf8(&o)?
         .split("\n")
         .map(|l| l.trim().into())
         .collect();
@@ -79,40 +96,30 @@ pub fn exec_diff_name_only() -> Result<Vec<String>, GitError> {
 }
 
 /** Runs git add on file_name */
-pub fn exec_add(on_file: &FileEntry<BaseState>) -> FileEntry<StagedState> {
-    let git_stage_command = Command::new("git")
-        .args(["add", &on_file.path.to_str().unwrap()])
-        .output();
-
-    match git_stage_command {
-        Ok(_) => {}
-        Err(e) => eprintln!("git add error: {e}"),
-    };
+pub fn exec_add(on_file: &FileEntry<BaseState>) -> Result<FileEntry<StagedState>, GitError> {
+    let _o = exec_git(&[OsStr::new("add"), on_file.path.as_os_str()])?;
 
     // Returns the new state
-    FileEntry {
+    Ok(FileEntry {
         path: on_file.path.clone(),
         status: 'A',
         _state: PhantomData,
-    }
+    })
 }
 
 /** Runs git restore --staged on file_name */
-pub fn exec_restore(on_file: &FileEntry<StagedState>) -> FileEntry<BaseState> {
-    let git_unstage_command = Command::new("git")
-        .args(["restore", "--staged", &on_file.path.to_str().unwrap()])
-        .output();
+pub fn exec_restore(on_file: &FileEntry<StagedState>) -> Result<FileEntry<BaseState>, GitError> {
+    let _o = exec_git(&[
+        OsStr::new("restore"),
+        OsStr::new("--staged"),
+        on_file.path.as_os_str(),
+    ])?;
 
-    match git_unstage_command {
-        Ok(_) => {}
-        Err(e) => eprintln!("on_remove error: {e}"),
-    };
-
-    FileEntry {
+    Ok(FileEntry {
         path: on_file.path.clone(),
         status: 'U',
         _state: PhantomData,
-    }
+    })
 }
 
 // UNIT TESTS

@@ -7,10 +7,10 @@ use crate::{parser::parse_config, reporter::Report};
 pub struct Runner;
 
 impl Runner {
-    pub fn run(config_file_path: &Path) -> Result<Report> {
+    pub fn run(with_config: &Path) -> Result<Report> {
         // Parser Layer
-        let cfg: Cfg = parse_config(&config_file_path)
-            .with_context(|| format!("Failed to load config from {config_file_path:?}"))?;
+        let cfg: Cfg = parse_config(with_config)
+            .with_context(|| format!("Failed to load config from {with_config:?}"))?;
 
         // TODO: TUI Layer
 
@@ -19,10 +19,13 @@ impl Runner {
          * - Will ingest the config and will handle calling GitController,
          * and Interpreter
          */
-        let _ = on_ready(&cfg);
+        let prompt = on_ready(&cfg).with_context(|| "failed to mock sequence")?;
+
+        println!("{prompt}");
 
         // Oracle Layer
         // Reporter Layer
+        // FIXME: Mock report for now
         Ok(Report {
             message: "Commit Message".to_string(),
             ai_model: "GPT 5.5".to_string(),

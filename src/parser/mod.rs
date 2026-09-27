@@ -5,9 +5,9 @@ use toml::from_str;
 
 #[derive(Debug, Error)]
 pub enum ParserError {
-    #[error("failed to parse config file: {0}")]
+    #[error("failed to parse config file")]
     CannotDeserialize(#[from] toml::de::Error),
-    #[error("failed to read config file: {0}")]
+    #[error("failed to read config file")]
     IoError(#[from] io::Error),
 }
 
@@ -64,5 +64,11 @@ mod test {
         }
 
         assert!(data.is_ok())
+    }
+
+    #[test]
+    fn reject_unknown_detail_level() {
+        let bad = include_str!("../../config.default.toml").replace(r#""detailed""#, r#""banana""#);
+        assert!(from_str::<Cfg>(&bad).is_err());
     }
 }

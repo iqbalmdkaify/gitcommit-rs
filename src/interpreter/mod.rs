@@ -1,4 +1,4 @@
-use crate::domain::Cfg;
+use crate::domain::{Cfg, DetailLevel};
 
 /** Interpretes the cfg and outputs a rule prompt */
 fn interprete_cfg_ctx(cfg: &Cfg) -> String {
@@ -36,14 +36,17 @@ fn interprete_cfg_ctx(cfg: &Cfg) -> String {
     // TODO: 1.e: include_author -- skipped
 
     // 1.f: detail_level
-    lines.push(match commit_data.detail_level.as_str() {
-        "minimal" => "body: 1-2 bullet points max, only if changes are non-trivial".into(),
-        "normal" => "body: 2-4 bullet points max, only if changes are non-trivial".into(),
-        "verbose" => {
+    lines.push(match commit_data.detail_level {
+        DetailLevel::Minimal => {
+            "body: 1-2 bullet points max, only if changes are non-trivial".into()
+        }
+        DetailLevel::Standard => {
+            "body: 2-4 bullet points max, only if changes are non-trivial".into()
+        }
+        DetailLevel::Detailed => {
             "body: detailed explanation of what changed and why, use as many bullets as needed"
                 .into()
         }
-        _ => "".into(),
     });
 
     // 1.g: type_prefix
@@ -94,7 +97,7 @@ Diff:
 Output only the commit message, no explanation."#,
         // FIXME: There is a loophole here, everytime the app tries to generate prompt,
         // it will try to interprete the cfg even though the cfg hasn't changed a bit
-        interprete_cfg_ctx(&cfg)
+        interprete_cfg_ctx(cfg)
     );
 
     prompt
