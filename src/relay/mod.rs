@@ -8,6 +8,7 @@ use anyhow::Context;
 use crate::{
     domain::{FileEntry, ReadyState, RestState},
     git_controller::{GitError, exec_add, exec_porcelain, exec_restore},
+    notify::watch_for_create_event,
 };
 
 // NOTE: Below functions serve as wrapper functions and API for the TUI Layer
@@ -46,6 +47,9 @@ impl Relay {
         let [first_file, second_file, ..] = files.as_slice() else {
             anyhow::bail!("mock needs at least 2 changed files, found {}", files.len());
         };
+
+        // FIXME: REMOVE CALL LATER (DEBUG)
+        watch_for_create_event();
 
         let staged_first_file = on_select(first_file)
             .with_context(|| format!("failed to select file: {first_file}"))?;
