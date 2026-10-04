@@ -1,9 +1,10 @@
 #![allow(dead_code)]
+use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 // NOTE: Shared IR contract types used across layer boundaries.
 
@@ -131,6 +132,44 @@ pub struct Report {
     pub message: String,
     pub ai_model: String,
     pub tokens_used: u32,
+}
+
+// 5. Oracle domain
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RequestBody {
+    pub model: String,
+    pub temperature: f64,
+    pub messages: Vec<Message>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenRouterResponse {
+    pub id: String,
+    pub model: String,
+    pub provider: String,
+    pub choices: Vec<Choice>,
+    pub usage: Usage,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Choice {
+    index: u32,
+    finish_reason: String,
+    native_finish_reason: String,
+    message: Message,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Message {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Usage {
+    prompt_tokens: u32,
+    completion_tokens: u32,
+    total_tokens: u32,
 }
 
 // UNIT TESTS

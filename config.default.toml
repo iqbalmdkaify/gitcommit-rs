@@ -17,8 +17,7 @@ use_imperative_mood = true     # "Add X" not "Added X"
 
 [provider]
 name = "openrouter"
-model = "anthropic/claude-3.5-sonnet"
-api_key_env = "OPENROUTER_API_KEY"   # read from env var, never store the key itself in the file
+model = "openai/gpt-4.1-mini"
 temperature = 0.3
 
 [output]
