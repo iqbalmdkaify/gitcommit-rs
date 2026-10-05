@@ -6,24 +6,26 @@
 use anyhow::Context;
 
 use crate::{
-    domain::{FileEntry, ReadyState, RestState},
+    domain::FileEntry,
     git_controller::{GitError, exec_add, exec_porcelain, exec_restore},
     notify::watch_for_create_event,
 };
 
 // NOTE: Below functions serve as wrapper functions and API for the TUI Layer
 
-/** Will mark the file as <ready> from the list of changed files
-- The file has to be in <rest> state for it to invoke
+/** Will stage the file (`git add`) from the list of changed files
+- Meant for files that are not staged yet; nothing enforces this, so the
+  caller should check `is_staged` first
 */
-fn on_select(on_file: &FileEntry<RestState>) -> Result<FileEntry<ReadyState>, GitError> {
+fn on_select(on_file: &FileEntry) -> Result<FileEntry, GitError> {
     exec_add(on_file)
 }
 
-/** Will remove the file from <ready> and will return it to <rest> state
- - The file has to be in <ready> state for it to call this function
+/** Will unstage the file (`git restore --staged`)
+ - Meant for staged files; nothing enforces this, so the caller should
+   check `is_staged` first
 */
-fn on_remove(on_file: &FileEntry<ReadyState>) -> Result<FileEntry<RestState>, GitError> {
+fn on_remove(on_file: &FileEntry) -> Result<FileEntry, GitError> {
     exec_restore(on_file)
 }
 

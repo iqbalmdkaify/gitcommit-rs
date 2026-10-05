@@ -1,12 +1,11 @@
 use std::ffi::OsStr;
 use std::io;
-use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::process::Command;
 use std::str::{Utf8Error, from_utf8};
 use thiserror::Error;
 
-use crate::domain::{FileEntry, IndexStatus, ReadyState, RestState, StagedDiff, WorkTreeStatus};
+use crate::domain::{FileEntry, IndexStatus, StagedDiff, WorkTreeStatus};
 
 #[derive(Debug, Error)]
 pub enum GitError {
@@ -20,6 +19,9 @@ pub enum GitError {
     MalformedStatusLine(String),
 }
 
+/** Predicts the (index, worktree) status and `is_staged` flag after
+`add` / `restore --staged`, so the entry can be updated without re-running
+`git status` */
 fn status_transition(
     index_status: char,
     worktree_status: char,
@@ -70,7 +72,7 @@ fn exec_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
 }
 
 /** Runs git status --porcelain command on the current workspace */
-pub fn exec_porcelain() -> Result<Vec<FileEntry<RestState>>, GitError> {
+pub fn exec_porcelain() -> Result<Vec<FileEntry>, GitError> {
     let o = exec_git(&["status", "--porcelain"])?;
 
     let o = from_utf8(&o)?;
@@ -86,7 +88,7 @@ pub fn exec_porcelain() -> Result<Vec<FileEntry<RestState>>, GitError> {
 }
 
 // Kept separate from exec_porcelain so the parsing can be tested without running git
-fn parse_status_line(l: &str) -> Result<FileEntry<RestState>, GitError> {
+fn parse_status_line(l: &str) -> Result<FileEntry, GitError> {
     // "XY path": X = index status, Y = worktree status, then one space
     let mut chars = l.chars();
     let (Some(index_status), Some(worktree_status), Some(' ')) =
@@ -129,7 +131,7 @@ pub fn _exec_diff_name_only() -> Result<Vec<String>, GitError> {
 }
 
 /** Runs git add on file_name */
-pub fn exec_add(on_file: &FileEntry<RestState>) -> Result<FileEntry<ReadyState>, GitError> {
+pub fn exec_add(on_file: &FileEntry) -> Result<FileEntry, GitError> {
     let _o = exec_git(&[OsStr::new("add"), on_file.path.as_os_str()])?;
 
     let (index_status, worktree_status, is_staged) = status_transition(
@@ -138,18 +140,17 @@ pub fn exec_add(on_file: &FileEntry<RestState>) -> Result<FileEntry<ReadyState>,
         "add".into(),
     );
 
-    // Returns the new state as Ready
+    // Returns the entry with its post-add status from the transition table
     Ok(FileEntry {
         path: on_file.path.clone(),
         index_status,
         worktree_status,
         is_staged,
-        _state: PhantomData,
     })
 }
 
 /** Runs git restore --staged on file_name */
-pub fn exec_restore(on_file: &FileEntry<ReadyState>) -> Result<FileEntry<RestState>, GitError> {
+pub fn exec_restore(on_file: &FileEntry) -> Result<FileEntry, GitError> {
     let _o = exec_git(&[
         OsStr::new("restore"),
         OsStr::new("--staged"),
@@ -162,13 +163,12 @@ pub fn exec_restore(on_file: &FileEntry<ReadyState>) -> Result<FileEntry<RestSta
         "restore".into(),
     );
 
-    // Returns the new state as Rest
+    // Returns the entry with its post-restore status from the transition table
     Ok(FileEntry {
         path: on_file.path.clone(),
         index_status,
         worktree_status,
         is_staged,
-        _state: PhantomData,
     })
 }
 

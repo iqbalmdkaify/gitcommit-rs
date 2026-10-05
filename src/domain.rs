@@ -1,7 +1,5 @@
 #![allow(dead_code)]
-use std::collections::HashMap;
 use std::fmt;
-use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -60,31 +58,24 @@ pub struct Output {
 
 // 2. Git domain
 
-// File states
-#[derive(Debug)]
-/** Any state of file other than staged */
-pub struct RestState;
-
-#[derive(Debug)]
-/** This state implies that the file is ready to be committed */
-pub struct ReadyState;
-
 // index and worktree statuses
 #[derive(Debug)]
 pub struct IndexStatus(pub char);
 #[derive(Debug)]
 pub struct WorkTreeStatus(pub char);
 
+/** A changed file from `git status --porcelain`.
+Staging is tracked at runtime through `is_staged`; nothing in the type
+guarantees whether a file is staged, so callers must check it. */
 #[derive(Debug)]
-pub struct FileEntry<FileState> {
+pub struct FileEntry {
     pub path: PathBuf,
     pub index_status: IndexStatus,
     pub worktree_status: WorkTreeStatus,
     pub is_staged: bool,
-    pub _state: PhantomData<FileState>,
 }
 
-impl fmt::Display for FileEntry<RestState> {
+impl fmt::Display for FileEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
@@ -96,27 +87,15 @@ impl fmt::Display for FileEntry<RestState> {
     }
 }
 
-impl fmt::Display for FileEntry<ReadyState> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{x}{y} {p}",
-            x = self.index_status.0,
-            y = self.worktree_status.0,
-            p = self.path.display()
-        )
-    }
-}
-
-impl FileEntry<RestState> {
+impl FileEntry {
     pub fn new(path: &Path, index_status: IndexStatus, worktree_status: WorkTreeStatus) -> Self {
         Self {
             path: PathBuf::from(path),
             index_status,
             worktree_status,
-            // NOTE: always assumes that the file is unstaged
+            // NOTE: starts as not staged even when index_status shows a staged
+            // change (e.g. "M "); only exec_add / exec_restore set it
             is_staged: false,
-            _state: PhantomData,
         }
     }
 }
