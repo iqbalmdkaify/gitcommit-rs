@@ -2,7 +2,6 @@
 name = "gitcommit-rs"
 version = "0.1.0"
 edition = "2024"
-description = "Rust CLI that generates commit messages from staged Git changes."
 
 [dependencies]
 anyhow = "1.0.104"
