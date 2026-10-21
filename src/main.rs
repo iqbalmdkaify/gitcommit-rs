@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gitcommit_rs::runner::Runner;
 
 fn main() -> anyhow::Result<()> {
-    // FIXME: Remove the mock flag
+    // TODO: Remove the mock flag [NEXT ITERATION]
     let _is_default_provided: bool = false;
 
     // load the config if provided, fallsback to default

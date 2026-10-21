@@ -8,18 +8,18 @@ use crate::interpreter::{build_rules, interprete_ctx};
 use crate::oracle::Oracle;
 use crate::parser::parse_config;
 use crate::relay::Relay;
+use crate::tui::AppState;
 pub struct Runner;
 
 impl Runner {
-    pub fn run(with_config: &Path) -> Result<Report> {
-        // Parser Layer
+    pub fn run(with_config: &Path) -> Result<Vec<Report>> {
+        // NOTE: Parser layer, GET the serialized data from config file
         let cfg: Cfg = parse_config(with_config)
             .with_context(|| format!("Failed to load config from {with_config:?}"))?;
 
         // build the rule once, when the config is loaded and parsed
         // avoids multiple invocations
         let rules: Rules = build_rules(&cfg);
-        // TODO: TUI Layer
 
         /* Relay Layer
          * - Will mock the selection actions of the TUI layer (stage / unstage)
@@ -33,17 +33,22 @@ impl Runner {
 
         //         println!("{}", prompt.0);
 
+        // NOTE: TUI layer, render the whole program as TUI
+        AppState::main().with_context(|| "failed to start tui")?;
+
         // Oracle Layer
-        let response = Oracle::run(&cfg, prompt).with_context(|| "failed to send requests")?;
+        //         let response = Oracle::run(&cfg, prompt).with_context(|| "failed to send requests")?;
+        //
+        //         println!("{response:#?}");
 
-        println!("{response:#?}");
+        // NOTE: Reporter layer, REPORT the ai token data and metadata
+        // FIXME: Mock report for now, GET the token data from Oracle layer
 
-        // Reporter Layer
-        // FIXME: Mock report for now
-        Ok(Report {
-            message: "Commit Message".to_string(),
-            ai_model: "GPT 5.5".to_string(),
-            tokens_used: 32,
-        })
+        // multiple reports will be generated during the TUI usage session
+        let mut reports: Vec<Report> = Vec::new();
+
+        // The result will be of Ok() type, if the application crashes
+        // the app will panic with error message -> forwarded to main
+        Ok(reports)
     }
 }
