@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use thiserror::Error;
 use ureq::{Agent, config::Config};
+mod relay;
 
 use crate::domain::{Cfg, Message, OpenRouterResponse, Prompt, RequestBody};
 
@@ -11,6 +12,7 @@ pub enum OracleError {
     #[error("ureq api error: {0}")]
     UreqError(#[from] ureq::Error),
     #[error("openrouter api error: {code}")]
+    // FIXME: This error is never constructed
     OpenRouterError {
         code: u32,
         message: String,
