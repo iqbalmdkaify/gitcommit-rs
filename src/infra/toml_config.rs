@@ -4,7 +4,7 @@ use std::fs::read_to_string;
 use toml::from_str;
 
 use crate::domain::config::{Cfg, CfgChoice};
-use crate::domain::error::AppError;
+use crate::domain::error::{AppError, ConfigError};
 use crate::ports::config_source::CfgSource;
 
 const DEFAULT_CFG: &str = include_str!("../../config/config.default.toml");
@@ -12,11 +12,8 @@ const DEFAULT_CFG: &str = include_str!("../../config/config.default.toml");
 pub struct CfgLoader;
 
 fn deserialize_data(content: &str) -> Result<Cfg, AppError> {
-    let deserialized_data: Cfg = from_str(&content).map_err(|e| AppError::ConfigError {
-        at: "config content".into(),
-        reason: e.to_string(),
-        vendor: "toml::de".into(),
-    })?;
+    let deserialized_data: Cfg =
+        from_str(&content).map_err(|e| ConfigError::CannotDeserialize(e))?;
 
     Ok(deserialized_data)
 }
@@ -30,11 +27,7 @@ impl CfgSource for CfgLoader {
                 return deserialize_data(&DEFAULT_CFG);
             }
             CfgChoice::ChooseCfg { path } => {
-                let content = read_to_string(&path).map_err(|e| AppError::ConfigError {
-                    at: path.display().to_string(),
-                    reason: e.to_string(),
-                    vendor: "fs".into(),
-                })?;
+                let content = read_to_string(&path).map_err(|e| ConfigError::IoError(e))?;
 
                 // deserialize the data into Cfg struct
                 deserialize_data(&content)
@@ -76,11 +69,7 @@ mod test {
 
         assert!(matches!(
             data,
-            Err(AppError::ConfigError {
-                at: _,
-                reason: _,
-                vendor: _
-            })
+            Err(AppError::Config(ConfigError::IoError(_)))
         ))
     }
 
@@ -97,11 +86,7 @@ mod test {
 
         assert!(matches!(
             data,
-            Err(AppError::ConfigError {
-                at: _,
-                reason: _,
-                vendor: _
-            })
+            Err(AppError::Config(ConfigError::CannotDeserialize(_)))
         ))
     }
 
@@ -126,11 +111,7 @@ mod test {
 
         assert!(matches!(
             data,
-            Err(AppError::ConfigError {
-                at: _,
-                reason: _,
-                vendor: _
-            })
+            Err(AppError::Config(ConfigError::CannotDeserialize(_)))
         ))
     }
 
@@ -157,11 +138,7 @@ mod test {
 
         assert!(matches!(
             data,
-            Err(AppError::ConfigError {
-                at: _,
-                reason: _,
-                vendor: _
-            })
+            Err(AppError::Config(ConfigError::CannotDeserialize(_)))
         ))
     }
 }
