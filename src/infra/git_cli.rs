@@ -1,22 +1,147 @@
-use std::ffi::OsStr;
-use std::io;
-use std::path::PathBuf;
-use std::process::Command;
-use std::str::{Utf8Error, from_utf8};
-use thiserror::Error;
+use std::{ffi::OsStr, path::PathBuf, process::Command, str::from_utf8};
 
-use crate::domain::{FileEntry, IndexStatus, StagedDiff, WorkTreeStatus};
+use crate::{
+    domain::{
+        diff::StagedDiff,
+        error::AppError,
+        error::GitError,
+        file_entry::{FileEntry, IndexStatus, WorkTreeStatus},
+    },
+    ports::git::Git,
+};
 
-#[derive(Debug, Error)]
-pub enum GitError {
-    #[error("failed to run git")]
-    IoError(#[from] io::Error),
-    #[error("git output was not valid UTF-8: {0}")]
-    Utf8Error(#[from] Utf8Error),
-    #[error("git {args} failed: {stderr}")]
-    CommandFailed { args: String, stderr: String },
-    #[error("unexpected `git status --porcelain` line: {0:?}")]
-    MalformedStatusLine(String),
+pub struct GitRepo {
+    path_to_repo: PathBuf,
+}
+
+impl GitRepo {
+    fn exec_git<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<Vec<u8>, GitError> {
+        let mut full: Vec<&OsStr> = vec![OsStr::new("-C"), self.path_to_repo.as_os_str()];
+
+        full.extend(args.iter().map(|a| a.as_ref()));
+
+        run_git(&full)
+    }
+
+    /** Resolves `path` (repo root or any subdirectory) to the repository's
+    top-level directory via `git rev-parse --show-toplevel`, so every git call
+    runs against one stable root. Fails if `path` is not inside a git repo. */
+    fn resolve_path(path: String) -> Result<PathBuf, AppError> {
+        let o = run_git(&["-C", &path, "rev-parse", "--show-toplevel"])?;
+
+        let o: PathBuf = from_utf8(&o)
+            .map_err(|e| GitError::Utf8Error(e))?
+            .trim()
+            .into();
+
+        Ok(o)
+    }
+
+    pub fn init(path_to_repo: String) -> Result<Self, AppError> {
+        Ok(Self {
+            path_to_repo: Self::resolve_path(path_to_repo)?,
+        })
+    }
+}
+
+impl Git for GitRepo {
+    /** Runs git status --porcelain command on the current workspace */
+    fn list_changes(&self) -> Result<Vec<FileEntry>, AppError> {
+        let o = self.exec_git(&["status", "--porcelain"])?;
+
+        let o = from_utf8(&o).map_err(|e| GitError::Utf8Error(e))?;
+
+        let o = o
+            // split the output into new lines
+            .split("\n")
+            .filter(|l| !l.is_empty())
+            .map(parse_status_line)
+            .collect::<Result<Vec<_>, GitError>>()?;
+
+        Ok(o)
+    }
+
+    /** Runs git add on file_name */
+    fn stage(&self, file: &FileEntry) -> Result<FileEntry, AppError> {
+        let _o = self.exec_git(&[OsStr::new("add"), file.path.as_os_str()])?;
+
+        let (index_status, worktree_status, is_staged) =
+            status_transition(file.index_status.0, file.worktree_status.0, "add".into());
+
+        // Returns the entry with its post-add status from the transition table
+        Ok(FileEntry {
+            path: file.path.clone(),
+            index_status,
+            worktree_status,
+            is_staged,
+        })
+    }
+
+    /** Runs git diff --staged */
+    fn staged_diff(&self) -> Result<StagedDiff, AppError> {
+        let o = self.exec_git(&["diff", "--staged"])?;
+
+        Ok(StagedDiff(String::from_utf8_lossy(&o).into_owned()))
+    }
+
+    /**
+     * Runs git diff --staged --name-only
+     * - This function is used to get just the names of staged files
+     *   without any formatting
+     */
+    fn staged_paths(&self) -> Result<Vec<PathBuf>, AppError> {
+        let o = self.exec_git(&["diff", "--staged", "--name-only"])?;
+
+        let o: Vec<PathBuf> = from_utf8(&o)
+            .map_err(|e| GitError::Utf8Error(e))?
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.trim().into())
+            .collect();
+
+        Ok(o)
+    }
+
+    /** Runs git restore --staged on file_name */
+    fn unstage(&self, on_file: &FileEntry) -> Result<FileEntry, AppError> {
+        let _o = self.exec_git(&[
+            OsStr::new("restore"),
+            OsStr::new("--staged"),
+            on_file.path.as_os_str(),
+        ])?;
+
+        let (index_status, worktree_status, is_staged) = status_transition(
+            on_file.index_status.0,
+            on_file.worktree_status.0,
+            "restore".into(),
+        );
+
+        // Returns the entry with its post-restore status from the transition table
+        Ok(FileEntry {
+            path: on_file.path.clone(),
+            index_status,
+            worktree_status,
+            is_staged,
+        })
+    }
+}
+
+// The old free exec_git, renamed; the only place that spawns `git`
+fn run_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
+    let o = Command::new("git").args(args).output()?;
+
+    if !o.status.success() {
+        return Err(GitError::CommandFailed {
+            args: args
+                .iter()
+                .map(|a| a.as_ref().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" "),
+            stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        });
+    }
+
+    Ok(o.stdout)
 }
 
 /** Predicts the (index, worktree) status and `is_staged` flag after
@@ -54,39 +179,6 @@ fn status_transition(
     }
 }
 
-fn exec_git<S: AsRef<OsStr>>(args: &[S]) -> Result<Vec<u8>, GitError> {
-    let o = Command::new("git").args(args).output()?;
-
-    if !o.status.success() {
-        return Err(GitError::CommandFailed {
-            args: args
-                .iter()
-                .map(|a| a.as_ref().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(" "),
-            stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
-        });
-    }
-
-    Ok(o.stdout)
-}
-
-/** Runs git status --porcelain command on the current workspace */
-pub fn exec_porcelain() -> Result<Vec<FileEntry>, GitError> {
-    let o = exec_git(&["status", "--porcelain"])?;
-
-    let o = from_utf8(&o)?;
-
-    let o = o
-        // split the output into new lines
-        .split("\n")
-        .filter(|l| !l.is_empty())
-        .map(parse_status_line)
-        .collect::<Result<Vec<_>, GitError>>()?;
-
-    Ok(o)
-}
-
 // Kept separate from exec_porcelain so the parsing can be tested without running git
 fn parse_status_line(l: &str) -> Result<FileEntry, GitError> {
     // "XY path": X = index status, Y = worktree status, then one space
@@ -103,73 +195,6 @@ fn parse_status_line(l: &str) -> Result<FileEntry, GitError> {
         IndexStatus(index_status),
         WorkTreeStatus(worktree_status),
     ))
-}
-
-/** Runs git diff --staged */
-pub fn exec_diff() -> Result<StagedDiff, GitError> {
-    let o = exec_git(&["diff", "--staged"])?;
-
-    Ok(StagedDiff(String::from_utf8_lossy(&o).into_owned()))
-}
-
-/**
- * Runs git diff --staged --name-only
- * - This function is used to get just the names of staged files
- *   without any formatting
- */
-pub fn _exec_diff_name_only() -> Result<Vec<String>, GitError> {
-    // let mut file_names: Vec<String> = Vec::new();
-
-    let o = exec_git(&["diff", "--staged", "--name-only"])?;
-
-    let o: Vec<String> = from_utf8(&o)?
-        .split("\n")
-        .map(|l| l.trim().into())
-        .collect();
-
-    Ok(o)
-}
-
-/** Runs git add on file_name */
-pub fn exec_add(on_file: &FileEntry) -> Result<FileEntry, GitError> {
-    let _o = exec_git(&[OsStr::new("add"), on_file.path.as_os_str()])?;
-
-    let (index_status, worktree_status, is_staged) = status_transition(
-        on_file.index_status.0,
-        on_file.worktree_status.0,
-        "add".into(),
-    );
-
-    // Returns the entry with its post-add status from the transition table
-    Ok(FileEntry {
-        path: on_file.path.clone(),
-        index_status,
-        worktree_status,
-        is_staged,
-    })
-}
-
-/** Runs git restore --staged on file_name */
-pub fn exec_restore(on_file: &FileEntry) -> Result<FileEntry, GitError> {
-    let _o = exec_git(&[
-        OsStr::new("restore"),
-        OsStr::new("--staged"),
-        on_file.path.as_os_str(),
-    ])?;
-
-    let (index_status, worktree_status, is_staged) = status_transition(
-        on_file.index_status.0,
-        on_file.worktree_status.0,
-        "restore".into(),
-    );
-
-    // Returns the entry with its post-restore status from the transition table
-    Ok(FileEntry {
-        path: on_file.path.clone(),
-        index_status,
-        worktree_status,
-        is_staged,
-    })
 }
 
 // UNIT TESTS
@@ -255,7 +280,7 @@ mod test {
 
     #[test]
     fn exec_git_reports_failed_command_with_stderr() {
-        match exec_git(&["definitely-not-a-git-command"]) {
+        match run_git(&["definitely-not-a-git-command"]) {
             Err(GitError::CommandFailed { args, stderr }) => {
                 assert_eq!(args, "definitely-not-a-git-command");
                 assert!(!stderr.is_empty(), "stderr should explain the failure");
