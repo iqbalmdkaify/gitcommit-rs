@@ -15,6 +15,10 @@ pub struct GitRepo {
 }
 
 impl GitRepo {
+    /** FIXME: Always git -C <repo>. Use status
+    --porcelain=v1 -z --untracked-files=all so spaces, renames and files
+    inside new folders parse correctly
+    */
     fn exec_git<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<Vec<u8>, GitError> {
         let mut full: Vec<&OsStr> = vec![OsStr::new("-C"), self.path_to_repo.as_os_str()];
 
