@@ -350,7 +350,7 @@ mod test {
         }
     }
 
-    // cleanup, removes the mock repo
+    // NOTE: cleanup, removes the mock repo
     impl Drop for MockRepo {
         fn drop(&mut self) {
             let tmp = std::env::temp_dir();
@@ -373,6 +373,7 @@ mod test {
         }
     }
 
+    /** finds the entry from list of changes (paths) else panics */
     fn find<'a>(changes: &'a [FileEntry], path: &str) -> &'a FileEntry {
         changes
             .iter()
