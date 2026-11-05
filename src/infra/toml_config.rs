@@ -6,10 +6,17 @@ use toml::from_str;
 use crate::domain::config::{Cfg, CfgChoice};
 use crate::domain::error::{AppError, ConfigError};
 use crate::ports::config_source::CfgSource;
+use crate::ports::{SuperPort, WhichAdapter};
 
 const DEFAULT_CFG: &str = include_str!("../../config/config.default.toml");
 
 pub struct CfgLoader;
+
+impl SuperPort for CfgLoader {
+    fn which_port(&self) -> WhichAdapter {
+        WhichAdapter::ConfigLoader
+    }
+}
 
 fn deserialize_data(content: &str) -> Result<Cfg, AppError> {
     let deserialized_data: Cfg =

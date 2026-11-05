@@ -2,37 +2,27 @@
 // exactly once, packs them into an AppContext, and starts the chosen frontend.
 
 use clap::Parser;
-
-#[derive(Parser, Debug)]
-struct Args {
-    /// start the TUI instead of the CLI
-    #[arg(long, default_value_t = false)]
-    tui: bool,
-
-    /// --config <path> ,use your own TOML config
-    #[arg(long, conflicts_with = "load_default")]
-    config: Option<String>,
-
-    /// load the default config (embedded in the binary)
-    #[arg(short = 'l', long, default_value_t = false)]
-    load_default: bool,
-
-    /// --r <dir> ,folder Git runs in (defaults to current directory)
-    #[arg(short = 'r', long, default_value = ".")]
-    repo_dir: String,
-}
+use gitcommit_rs::app::controller::{AppCtx, Controller};
+use gitcommit_rs::domain::args::Args;
+use gitcommit_rs::infra::git_cli::{GitRepo, InitMode};
+use gitcommit_rs::infra::toml_config::CfgLoader;
 
 fn main() {
     let args = Args::parse();
+    dbg!(&args);
 
-    println!("{args:?}");
+    let mut ctx: AppCtx = AppCtx::init();
 
-    //     // TODO: Remove the mock flag [NEXT ITERATION]
-    //     let _is_default_provided: bool = false;
-    //
-    //     // load the config if provided, fallsback to default
-    //     let cfg_path = PathBuf::from("./config.default.toml");
-    //
-    //     // Orchestrates everything
-    //     Runner::run(&cfg_path)?;
+    // NOTE: Create the contexts
+
+    // Config Adapter
+    AppCtx::add_adapter(&mut ctx, Box::new(CfgLoader {}));
+
+    // Git Adapter
+    AppCtx::add_adapter(&mut ctx, Box::new(GitRepo::<InitMode>::init()));
+
+    // Declare and load the controller with context and args
+    let controller: Controller = Controller::init(ctx, args);
+
+    controller.run();
 }

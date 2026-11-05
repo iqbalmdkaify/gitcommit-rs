@@ -1,20 +1,53 @@
+use std::marker::PhantomData;
 use std::{ffi::OsStr, path::PathBuf, process::Command, str::from_utf8};
 
 use crate::{
     domain::{
         diff::StagedDiff,
-        error::AppError,
-        error::GitError,
+        error::{AppError, GitError},
         file_entry::{FileEntry, IndexStatus, WorkTreeStatus},
     },
-    ports::git::Git,
+    ports::{SuperPort, WhichAdapter, git::Git},
 };
 
-pub struct GitRepo {
+/** Typestate: placeholder repo with no path yet. `Git` is not implemented
+for this state, so no git command can run before the repo is validated. */
+pub struct InitMode;
+
+/** Typestate: path resolved to the repo root via `resolve_path`, so it is a
+real git repo. Only this state implements `Git`. */
+pub struct ReadyMode;
+
+pub struct GitRepo<State> {
     path_to_repo: PathBuf,
+    _state: PhantomData<State>,
 }
 
-impl GitRepo {
+impl SuperPort for GitRepo<InitMode> {
+    fn which_port(&self) -> WhichAdapter {
+        WhichAdapter::Git
+    }
+}
+
+impl SuperPort for GitRepo<ReadyMode> {
+    fn which_port(&self) -> WhichAdapter {
+        WhichAdapter::Git
+    }
+}
+
+impl GitRepo<InitMode> {
+    /** Creates a placeholder repo with an empty path and no validation, for
+    registering the Git adapter before the repo location is known. It cannot
+    run git commands; use `GitRepo::<ReadyMode>::init` to get a usable repo. */
+    pub fn init() -> Self {
+        Self {
+            path_to_repo: PathBuf::new(),
+            _state: PhantomData,
+        }
+    }
+}
+
+impl GitRepo<ReadyMode> {
     fn exec_git<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<Vec<u8>, GitError> {
         let mut full: Vec<&OsStr> = vec![OsStr::new("-C"), self.path_to_repo.as_os_str()];
 
@@ -37,14 +70,19 @@ impl GitRepo {
         Ok(o)
     }
 
+    /** Opens the repo at `path_to_repo` (root or any subdirectory) and stores
+    its top-level directory. The only way to get a `ReadyMode` repo, so every
+    `Git` call is guaranteed to target a real repository.
+    Fails with `GitError::CommandFailed` if the path is not inside a git repo. */
     pub fn init(path_to_repo: String) -> Result<Self, AppError> {
         Ok(Self {
             path_to_repo: Self::resolve_path(path_to_repo)?,
+            _state: PhantomData,
         })
     }
 }
 
-impl Git for GitRepo {
+impl Git for GitRepo<ReadyMode> {
     /** Runs `git status --porcelain=v1 -z --untracked-files=all` command
     on the current workspace */
     fn list_changes(&self) -> Result<Vec<FileEntry>, AppError> {
@@ -309,7 +347,7 @@ mod test {
 
     struct MockRepo {
         dir: PathBuf,
-        git: GitRepo,
+        git: GitRepo<ReadyMode>,
     }
 
     impl MockRepo {
@@ -330,7 +368,7 @@ mod test {
                 String::from_utf8_lossy(&o.stderr)
             );
 
-            let git = GitRepo::init(dir.to_string_lossy().into_owned())
+            let git = GitRepo::<ReadyMode>::init(dir.to_string_lossy().into_owned())
                 .unwrap_or_else(|e| panic!("mock repo should be a git repo: {e:?}"));
 
             Self { dir, git }
@@ -515,7 +553,7 @@ mod test {
             std::env::temp_dir().join(format!("gitcommit-rs-not-a-repo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("failed to create temp dir");
 
-        let result = GitRepo::init(dir.to_string_lossy().into_owned());
+        let result = GitRepo::<ReadyMode>::init(dir.to_string_lossy().into_owned());
         let _ = std::fs::remove_dir_all(&dir);
 
         match result {
