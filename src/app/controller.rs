@@ -2,7 +2,11 @@
 // talks to the presentation layer
 // (controller -> presentation layer: View States(verbs), presentation -> controller: Intents)
 
-use crate::{domain::args::Args, ports::SuperPort};
+use crate::{
+    domain::args::Args,
+    ports::SuperPort,
+    ui::{cli::CLI, tui::app::TUI},
+};
 
 pub struct AppCtx {
     adapters: Vec<Box<dyn SuperPort>>,
@@ -39,6 +43,12 @@ impl Controller {
     }
 
     pub fn run(&self) {
+        // a. decide which presentation layer and initialize it
+        match self.args.tui {
+            true => TUI::init(),
+            false => CLI::init(),
+        };
+
         unimplemented!()
     }
 }
